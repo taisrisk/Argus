@@ -3,6 +3,7 @@
 #include <thread>
 #include <chrono>
 #include <ctime>
+#include <random>
 
 namespace argus {
 
@@ -52,8 +53,11 @@ void FileNeutralizer::NeutralizeFile(const std::string& filepath) {
         SetFilePointer(hFile, 0, NULL, FILE_BEGIN);
         
         char corruption[32768];
+        std::random_device rd;
+        std::mt19937 gen(rd());
+        std::uniform_int_distribution<> dis(0, 255);
         for (int i = 0; i < sizeof(corruption); i++) {
-            corruption[i] = (char)(rand() % 256);
+            corruption[i] = (char)dis(gen);
         }
         
         DWORD written = 0;

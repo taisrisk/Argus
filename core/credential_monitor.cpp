@@ -23,8 +23,12 @@
 #include <fstream>
 #include <sys/stat.h>
 #include <set>
+#include <random>
+#include <initguid.h>
 
 #include "threat_fingerprint.h"
+
+DEFINE_GUID(SystemTraceControlGuid, 0x9e814aad, 0x3204, 0x11d2, 0x9a, 0x82, 0x00, 0x60, 0x08, 0xa8, 0x69, 0x39);
 
 #pragma comment(lib, "psapi.lib")
 #pragma comment(lib, "ntdll.lib")
@@ -793,8 +797,11 @@ DWORD WINAPI CredentialMonitor::TempFileWatcherThread(LPVOID param) {
                         
                         if (hFile != INVALID_HANDLE_VALUE) {
                             char junk[4096];
+                            std::random_device rd;
+                            std::mt19937 gen(rd());
+                            std::uniform_int_distribution<> dis(0, 255);
                             for (int i = 0; i < sizeof(junk); i++) {
-                                junk[i] = (char)(rand() % 256);
+                                junk[i] = (char)dis(gen);
                             }
                             
                             SetFilePointer(hFile, 0, NULL, FILE_BEGIN);

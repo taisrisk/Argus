@@ -2,6 +2,7 @@
 
 #include <string>
 #include <windows.h>
+#include <cstdint>
 
 namespace argus {
 

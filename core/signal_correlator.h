@@ -24,24 +24,16 @@ enum class SignalType {
     EncryptionKeyAccess
 };
 
-struct Signal {
-    SignalType type;
-    std::chrono::system_clock::time_point timestamp;
-    uint32_t pid;
-    int weight;
-    std::string context;
-    bool is_corroborated;
-};
+#define FLAG_UNTRUSTED_PID         (1 << 0)
+#define FLAG_SENSITIVE_HANDLE      (1 << 1)
+#define FLAG_SUSPICIOUS_MEMORY     (1 << 2)
+#define FLAG_TEMP_STAGING          (1 << 3)
+#define FLAG_NETWORK_ACTIVITY      (1 << 4)
 
 struct CorrelatedThreat {
     uint32_t pid;
     std::string process_path;
-    std::vector<Signal> signals;
-    int total_score;
-    int corroboration_count;
-    bool is_multi_signal;
-    bool requires_suspension;
-    bool requires_termination;
+    uint32_t flags;
     std::chrono::system_clock::time_point first_signal;
     std::chrono::system_clock::time_point last_signal;
     std::string classification;
@@ -60,11 +52,11 @@ public:
     void SetFileIdentityTracker(FileIdentityTracker* tracker);
     
     // Signal recording
-    void RecordSignal(SignalType type, uint32_t pid, int weight, const std::string& context);
+    void RecordSignal(uint32_t pid, uint32_t flag);
     
     // Correlation analysis
     CorrelatedThreat* AnalyzeProcess(uint32_t pid);
-    std::vector<CorrelatedThreat> GetCorrelatedThreats(int min_score = 50);
+    std::vector<CorrelatedThreat> GetCorrelatedThreats();
     
     // Decision logic
     bool ShouldSuspend(uint32_t pid);
@@ -82,9 +74,6 @@ private:
     std::map<uint32_t, CorrelatedThreat> threats_;
     std::chrono::system_clock::time_point last_cleanup_;
     
-    int CalculateCorrelationScore(uint32_t pid);
-    int CountCorroboratingSignals(uint32_t pid);
-    bool AreSignalsCorrelated(const Signal& s1, const Signal& s2);
     void UpdateThreatClassification(CorrelatedThreat& threat);
 };
 

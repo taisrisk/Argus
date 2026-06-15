@@ -16,6 +16,8 @@
 #include <wintrust.h>
 #include <softpub.h>
 #include <psapi.h>
+#include <emmintrin.h> // SSE2
+#include <immintrin.h> // AVX2
 
 #include <algorithm>
 #include <fstream>
@@ -119,6 +121,58 @@ bool ThreatFingerprint::WriteAllBytes(const std::wstring& path, const void* data
 
 bool ThreatFingerprint::WriteAllTextUtf8(const std::wstring& path, const std::string& text, std::string& out_error) {
     return WriteAllBytes(path, text.data(), text.size(), out_error);
+}
+
+bool ThreatFingerprint::FindMemoryPatternSIMD(const uint8_t* data, size_t data_size, const uint8_t* pattern, size_t pattern_size) {
+    if (pattern_size == 0 || data_size < pattern_size) {
+        return false;
+    }
+
+    uint8_t first_byte = pattern[0];
+    __m256i first_byte_vec = _mm256_set1_epi8(first_byte);
+
+    size_t i = 0;
+    for (; i + 32 <= data_size - pattern_size + 1; i += 32) {
+        __m256i data_vec = _mm256_loadu_si256((const __m256i*)(data + i));
+        __m256i cmp_result = _mm256_cmpeq_epi8(data_vec, first_byte_vec);
+        uint32_t mask = _mm256_movemask_epi8(cmp_result);
+
+        while (mask != 0) {
+            unsigned long trailing_zero_count;
+            _BitScanForward(&trailing_zero_count, mask);
+            size_t match_idx = i + trailing_zero_count;
+
+            bool match = true;
+            for (size_t j = 1; j < pattern_size; ++j) {
+                if (data[match_idx + j] != pattern[j]) {
+                    match = false;
+                    break;
+                }
+            }
+
+            if (match) {
+                return true;
+            }
+
+            mask &= (mask - 1); // Clear the lowest set bit
+        }
+    }
+
+    // Process remaining bytes
+    for (; i <= data_size - pattern_size; ++i) {
+        bool match = true;
+        for (size_t j = 0; j < pattern_size; ++j) {
+            if (data[i + j] != pattern[j]) {
+                match = false;
+                break;
+            }
+        }
+        if (match) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 bool ThreatFingerprint::EnsureDir(const std::wstring& path, std::string& out_error) {

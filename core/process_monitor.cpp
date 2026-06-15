@@ -88,18 +88,22 @@ void ProcessMonitor::ScanForNewProcesses() {
     }
     CloseHandle(snapshot);
 
+    // Sort current PIDs for efficient comparison
+    std::sort(current.begin(), current.end());
+
     // First run: just seed.
     if (last_seen_pids_.empty()) {
         last_seen_pids_ = current;
         return;
     }
 
-    // Find new PIDs.
-    for (uint32_t pid : current) {
-        if (std::find(last_seen_pids_.begin(), last_seen_pids_.end(), pid) != last_seen_pids_.end()) {
-            continue;
-        }
+    // Find new PIDs using std::set_difference (O(N) since both are sorted).
+    std::vector<uint32_t> new_pids;
+    std::set_difference(current.begin(), current.end(),
+                        last_seen_pids_.begin(), last_seen_pids_.end(),
+                        std::back_inserter(new_pids));
 
+    for (uint32_t pid : new_pids) {
         // Best-effort image path.
         std::string image_path;
         HANDLE hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
@@ -118,7 +122,7 @@ void ProcessMonitor::ScanForNewProcesses() {
         new_processes_.push_back(si);
     }
 
-    last_seen_pids_ = current;
+    last_seen_pids_ = std::move(current);
 }
 
 std::vector<ProcessEvent> ProcessMonitor::GetRecentEvents(int max_count) {

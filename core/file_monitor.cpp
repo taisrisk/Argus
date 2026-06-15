@@ -194,7 +194,7 @@ void FileMonitor::MonitorDataPaths() {
     }
 }
 
-bool FileMonitor::IsExternalAccess(uint32_t pid, const std::string& path) {
+bool FileMonitor::IsExternalAccess(uint32_t pid, const std::string& /*path*/) {
     return std::find(browser_pids_.begin(), browser_pids_.end(), pid) == browser_pids_.end();
 }
 

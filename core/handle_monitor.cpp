@@ -209,7 +209,7 @@ bool HandleMonitor::IsHandleAccessSuspicious(DWORD access_mask, uint32_t target_
     return score >= 25;
 }
 
-bool HandleMonitor::IsMemoryReadPatternSuspicious(uint32_t caller_pid, uint32_t target_pid) {
+bool HandleMonitor::IsMemoryReadPatternSuspicious(uint32_t caller_pid, uint32_t /*target_pid*/) {
     std::lock_guard<std::mutex> lock(activity_mutex_);
     
     auto it = activities_.find(caller_pid);

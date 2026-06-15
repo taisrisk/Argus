@@ -77,7 +77,7 @@ BOOL WINAPI ConsoleHandler(DWORD signal) {
     return FALSE;
 }
 
-int main(int argc, char* argv[]) {
+int main(int /*argc*/, char* /*argv*/[]) {
     // Escalate process priority for zero-latency execution
     SetPriorityClass(GetCurrentProcess(), REALTIME_PRIORITY_CLASS);
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
@@ -191,13 +191,8 @@ if (!SetConsoleCtrlHandler(ConsoleHandler, TRUE)) {
         credential_monitor.Initialize();
     }
     
-    char* localappdata = nullptr;
-    size_t localappdata_len = 0;
-    char* appdata = nullptr;
-    size_t appdata_len = 0;
-    
-    _dupenv_s(&localappdata, &localappdata_len, "LOCALAPPDATA");
-    _dupenv_s(&appdata, &appdata_len, "APPDATA");
+    char* localappdata = getenv("LOCALAPPDATA");
+    char* appdata = getenv("APPDATA");
     
     if (localappdata || appdata) {
         struct BrowserDef {
@@ -240,9 +235,6 @@ if (!SetConsoleCtrlHandler(ConsoleHandler, TRUE)) {
         
         credential_monitor.StartDirectoryWatchers();
         std::cout << "[CredentialMonitor] Protection active for all profiles" << std::endl;
-        
-        if (localappdata) free(localappdata);
-        if (appdata) free(appdata);
     }
     
     session.RegisterCleanupCallback([&]() {
@@ -289,7 +281,6 @@ if (!SetConsoleCtrlHandler(ConsoleHandler, TRUE)) {
     std::cout.flush();
     
     const int main_loop_interval_ms = 100; // 100ms for instant threat detection
-    const int extension_scan_interval_seconds = 300;
     const int event_batch_size = 10;
     
     int cycle = 0;
@@ -298,7 +289,6 @@ if (!SetConsoleCtrlHandler(ConsoleHandler, TRUE)) {
     std::cout << "Phase 3.1: Multi-signal EDR mesh + handle monitoring + signal correlation" << std::endl;
     std::cout.flush();
     
-    auto last_extension_scan = std::chrono::steady_clock::now() - std::chrono::seconds(extension_scan_interval_seconds + 1);
     bool initial_extension_scan_done = false;
     
     while (g_running) {
@@ -391,13 +381,8 @@ if (!SetConsoleCtrlHandler(ConsoleHandler, TRUE)) {
             std::cout << "\n=== Initial Extension Scan (One-Time) ===" << std::endl;
             std::cout << "\n=== Extension Scan ===" << std::endl;
             
-            char* localappdata = nullptr;
-            size_t localappdata_len = 0;
-            char* appdata = nullptr;
-            size_t appdata_len = 0;
-            
-            _dupenv_s(&localappdata, &localappdata_len, "LOCALAPPDATA");
-            _dupenv_s(&appdata, &appdata_len, "APPDATA");
+            char* localappdata = getenv("LOCALAPPDATA");
+            char* appdata = getenv("APPDATA");
             
             extension_scanner.ClearFindings();
             
@@ -511,9 +496,6 @@ if (!SetConsoleCtrlHandler(ConsoleHandler, TRUE)) {
                 
                 extension_scanner.StartActivityMonitoring();
                 std::cout << "[ExtensionScanner] Real-time activity monitoring enabled" << std::endl;
-                
-                if (localappdata) free(localappdata);
-                if (appdata) free(appdata);
             } else {
                 std::cerr << "Failed to get environment variables" << std::endl;
                 logger.Log(argus::LogLevel::Error, "Failed to get environment variables");

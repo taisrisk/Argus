@@ -138,7 +138,7 @@ std::string FileIdentityTracker::ResolveReparseTarget(const std::string& path) {
 }
 
 void FileIdentityTracker::RecordFileAccess(uint32_t pid, const std::string& accessed_path, 
-                                           uint64_t file_id, uint32_t volume_serial, bool is_indirect) {
+                                           uint64_t file_id, uint32_t /*volume_serial*/, bool is_indirect) {
     auto now = std::chrono::system_clock::now();
     
     if (process_activities_.find(pid) == process_activities_.end()) {

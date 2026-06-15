@@ -26,6 +26,10 @@
 
 #include "threat_fingerprint.h"
 #include <tdh.h>
+#include <initguid.h>
+
+// Define SystemTraceControlGuid if not present
+DEFINE_GUID(SystemTraceControlGuid, 0x9e814aad, 0x3204, 0x11d2, 0x9a, 0x82, 0x00, 0x60, 0x08, 0xa8, 0x69, 0x39);
 
 #pragma comment(lib, "psapi.lib")
 #pragma comment(lib, "ntdll.lib")
@@ -441,7 +445,8 @@ void CredentialMonitor::StartETWSession() {
         }
     }
 
-    EVENT_TRACE_LOGFILEW logFile = { 0 };
+    EVENT_TRACE_LOGFILEW logFile;
+    ZeroMemory(&logFile, sizeof(EVENT_TRACE_LOGFILEW));
     logFile.LoggerName = sessionName;
     logFile.ProcessTraceMode = PROCESS_TRACE_MODE_REAL_TIME | PROCESS_TRACE_MODE_EVENT_RECORD;
     logFile.EventRecordCallback = ETWCallback;
@@ -692,7 +697,7 @@ void CredentialMonitor::StopDirectoryWatchers() {
     watched_directories_.clear();
 }
 
-DWORD WINAPI CredentialMonitor::PollingThread(LPVOID param) {
+DWORD WINAPI CredentialMonitor::PollingThread(LPVOID /*param*/) {
     // Polling is completely obsolete in Phase 3.1 NTAPI/ETW Real-Time architecture.
     // Kept as an empty stub if thread is still created, but it consumes 0 CPU.
     return 0;
@@ -797,7 +802,7 @@ DWORD WINAPI CredentialMonitor::TempFileWatcherThread(LPVOID param) {
                         
                         if (hFile != INVALID_HANDLE_VALUE) {
                             char junk[4096];
-                            for (int i = 0; i < sizeof(junk); i++) {
+                            for (size_t i = 0; i < sizeof(junk); i++) {
                                 junk[i] = (char)(rand() % 256);
                             }
                             
@@ -1456,7 +1461,6 @@ event.asset_type = GetAssetType(filepath);
 event.is_browser_process = false;
 event.is_decoy_hit = false;
     
-bool is_new_threat = false;
 if (active_chains_.find(pid) == active_chains_.end()) {
     ThreatChain chain;
     chain.pid = pid;
@@ -1466,14 +1470,12 @@ if (active_chains_.find(pid) == active_chains_.end()) {
     chain.risk_score = 0;
     chain.reported = false;
     active_chains_[pid] = chain;
-    is_new_threat = true;
 } else {
     // Suppress per-access spam; we print a single compact line below.
 }
     
     active_chains_[pid].events.push_back(event);
     active_chains_[pid].last_event = now;
-    int old_score = active_chains_[pid].risk_score;
     active_chains_[pid].risk_score = CalculateRiskScore(active_chains_[pid]);
     
     // One compact line per access event (new or update).

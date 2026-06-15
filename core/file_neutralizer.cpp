@@ -52,7 +52,7 @@ void FileNeutralizer::NeutralizeFile(const std::string& filepath) {
         SetFilePointer(hFile, 0, NULL, FILE_BEGIN);
         
         char corruption[32768];
-        for (int i = 0; i < sizeof(corruption); i++) {
+        for (size_t i = 0; i < sizeof(corruption); i++) {
             corruption[i] = (char)(rand() % 256);
         }
         
@@ -131,7 +131,7 @@ void FileNeutralizer::ScanAndNeutralizeDirectory(const std::string& directory, c
     }
 }
 
-void FileNeutralizer::ScanAndNeutralizeProcessFiles(uint32_t pid, const std::string& process_path, const std::string& event_id) {
+void FileNeutralizer::ScanAndNeutralizeProcessFiles(uint32_t /*pid*/, const std::string& process_path, const std::string& event_id) {
     size_t lastSlash = process_path.find_last_of("\\");
     if (lastSlash == std::string::npos) return;
     

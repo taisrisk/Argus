@@ -542,6 +542,7 @@ static void RefreshThreadLoop() {
         }
         
         if (!watch_active) {
+            // Re-arm fails or fallback
             Sleep(100);
         }
     }

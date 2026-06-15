@@ -1,4 +1,5 @@
 #include "extension_scanner.h"
+#include "threat_fingerprint.h"
 
 // Keep windows.h lean and avoid winsock.h conflicts.
 #ifndef WIN32_LEAN_AND_MEAN
@@ -231,14 +232,17 @@ void ExtensionScanner::AnalyzeManifest(const std::string& manifest_path, const s
     std::vector<std::string> found_high;
     std::vector<std::string> found_medium;
     
+    const uint8_t* content_data = reinterpret_cast<const uint8_t*>(content.data());
+    size_t content_size = content.size();
+
     for (const auto& perm : high_risk_perms) {
-        if (content.find(perm) != std::string::npos) {
+        if (ThreatFingerprint::FindMemoryPatternSIMD(content_data, content_size, reinterpret_cast<const uint8_t*>(perm.data()), perm.size())) {
             found_high.push_back(perm);
         }
     }
     
     for (const auto& perm : medium_risk_perms) {
-        if (content.find(perm) != std::string::npos) {
+        if (ThreatFingerprint::FindMemoryPatternSIMD(content_data, content_size, reinterpret_cast<const uint8_t*>(perm.data()), perm.size())) {
             found_medium.push_back(perm);
         }
     }

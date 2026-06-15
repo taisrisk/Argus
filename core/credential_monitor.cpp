@@ -25,9 +25,11 @@
 #include <set>
 
 #include "threat_fingerprint.h"
+#include <tdh.h>
 
 #pragma comment(lib, "psapi.lib")
 #pragma comment(lib, "ntdll.lib")
+#pragma comment(lib, "tdh.lib")
 
 typedef VOID (NTAPI *PIO_APC_ROUTINE_CUSTOM)(
     PVOID ApcContext,
@@ -153,8 +155,8 @@ const GUID CredentialMonitor::FileIoGuid =
     { 0x90cbdc39, 0x4a3e, 0x11d1, { 0x84, 0xf4, 0x00, 0x00, 0xf8, 0x04, 0x64, 0xe3 } };
 
 CredentialMonitor::CredentialMonitor() 
-    : is_active_(false), session_handle_(0), trace_handle_(0), etw_running_(false), 
-      polling_thread_(NULL), temp_watcher_thread_(NULL) {
+    : is_active_(false), polling_thread_(NULL), temp_watcher_thread_(NULL),
+      session_handle_(0), trace_handle_(0), etw_running_(false) {
     s_instance = this;
 }
 
@@ -670,6 +672,8 @@ void CredentialMonitor::StartDirectoryWatchers() {
             HANDLE hThread = CreateThread(NULL, 0, WatcherThread, dirCopy, 0, NULL);
             if (hThread) {
                 watcher_threads_.push_back(hThread);
+            } else {
+                delete dirCopy;
             }
         }
     }
@@ -890,26 +894,41 @@ void WINAPI CredentialMonitor::ETWCallback(PEVENT_RECORD eventRecord) {
             // Instantly skip trusted
             if (!s_instance->IsProcessSuspicious(pid)) return;
 
-            // Structure of FileIo_Name payload in x64:
-            // FileObject: pointer (8 bytes)
-            // FileName: wchar_t[] (null-terminated)
-            if (eventRecord->UserDataLength > 8) {
-                wchar_t* fileNamePtr = (wchar_t*)((char*)eventRecord->UserData + 8);
-                size_t maxChars = (eventRecord->UserDataLength - 8) / sizeof(wchar_t);
+            // Use TDH for robust property extraction
+            DWORD bufferSize = 0;
+            TdhGetEventInformation(eventRecord, 0, nullptr, nullptr, &bufferSize);
 
-                std::wstring wpath;
-                for (size_t i = 0; i < maxChars && fileNamePtr[i] != L'\0'; ++i) {
-                    wpath += fileNamePtr[i];
-                }
+            if (bufferSize > 0) {
+                std::vector<BYTE> buffer(bufferSize);
+                TRACE_EVENT_INFO* eventInfo = reinterpret_cast<TRACE_EVENT_INFO*>(buffer.data());
 
-                if (wpath.empty()) return;
+                if (TdhGetEventInformation(eventRecord, 0, nullptr, eventInfo, &bufferSize) == ERROR_SUCCESS) {
+                    PROPERTY_DATA_DESCRIPTOR desc;
+                    desc.PropertyName = reinterpret_cast<ULONGLONG>(L"FileName");
+                    desc.ArrayIndex = ULONG_MAX;
 
-                if (s_instance->IsSensitiveFile(wpath)) {
-                    // Instant suspension - Zero delay
-                    s_instance->SuspendProcess(pid);
+                    DWORD propSize = 0;
+                    if (TdhGetPropertySize(eventRecord, 0, nullptr, 1, &desc, &propSize) == ERROR_SUCCESS && propSize > 0) {
+                        std::vector<BYTE> propBuffer(propSize);
+                        if (TdhGetProperty(eventRecord, 0, nullptr, 1, &desc, propSize, propBuffer.data()) == ERROR_SUCCESS) {
+                            std::wstring wpath(reinterpret_cast<wchar_t*>(propBuffer.data()), propSize / sizeof(wchar_t));
 
-                    std::lock_guard<std::mutex> lock(s_instance->chains_mutex_);
-                    s_instance->RecordAccess(pid, wpath);
+                            // Remove any trailing null characters that might have been included
+                            while(!wpath.empty() && wpath.back() == L'\0') {
+                                wpath.pop_back();
+                            }
+
+                            if (wpath.empty()) return;
+
+                            if (s_instance->IsSensitiveFile(wpath)) {
+                                // Instant suspension - Zero delay
+                                s_instance->SuspendProcess(pid);
+
+                                std::lock_guard<std::mutex> lock(s_instance->chains_mutex_);
+                                s_instance->RecordAccess(pid, wpath);
+                            }
+                        }
+                    }
                 }
             }
         }

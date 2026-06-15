@@ -23,6 +23,8 @@
 #include <fstream>
 #include <sys/stat.h>
 #include <set>
+#include <random>
+#include <initguid.h>
 
 #include "threat_fingerprint.h"
 #include <tdh.h>

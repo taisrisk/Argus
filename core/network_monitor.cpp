@@ -98,13 +98,18 @@ void NetworkMonitor::ScanConnections() {
         return;
     }
     
-    PMIB_TCPTABLE_OWNER_PID tcpTable = nullptr;
     DWORD size = 0;
     
-    GetExtendedTcpTable(nullptr, &size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_ALL, 0);
-    tcpTable = (PMIB_TCPTABLE_OWNER_PID)malloc(size);
+    // First call to get required size
+    if (GetExtendedTcpTable(nullptr, &size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_ALL, 0) != ERROR_INSUFFICIENT_BUFFER) {
+        return;
+    }
+
+    // Use std::vector for exception-safe RAII memory allocation
+    std::vector<BYTE> buffer(size);
+    PMIB_TCPTABLE_OWNER_PID tcpTable = reinterpret_cast<PMIB_TCPTABLE_OWNER_PID>(buffer.data());
     
-    if (tcpTable && GetExtendedTcpTable(tcpTable, &size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_ALL, 0) == NO_ERROR) {
+    if (GetExtendedTcpTable(tcpTable, &size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_ALL, 0) == NO_ERROR) {
         for (DWORD i = 0; i < tcpTable->dwNumEntries; i++) {
             uint32_t pid = tcpTable->table[i].dwOwningPid;
             
@@ -148,10 +153,6 @@ void NetworkMonitor::ScanConnections() {
                 events_.push_back(event);
             }
         }
-    }
-    
-    if (tcpTable) {
-        free(tcpTable);
     }
 }
 

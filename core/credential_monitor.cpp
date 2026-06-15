@@ -27,11 +27,15 @@
 #include <initguid.h>
 
 #include "threat_fingerprint.h"
+#include <tdh.h>
+#include <initguid.h>
 
+// Define SystemTraceControlGuid if not present
 DEFINE_GUID(SystemTraceControlGuid, 0x9e814aad, 0x3204, 0x11d2, 0x9a, 0x82, 0x00, 0x60, 0x08, 0xa8, 0x69, 0x39);
 
 #pragma comment(lib, "psapi.lib")
 #pragma comment(lib, "ntdll.lib")
+#pragma comment(lib, "tdh.lib")
 
 typedef VOID (NTAPI *PIO_APC_ROUTINE_CUSTOM)(
     PVOID ApcContext,
@@ -157,8 +161,8 @@ const GUID CredentialMonitor::FileIoGuid =
     { 0x90cbdc39, 0x4a3e, 0x11d1, { 0x84, 0xf4, 0x00, 0x00, 0xf8, 0x04, 0x64, 0xe3 } };
 
 CredentialMonitor::CredentialMonitor() 
-    : is_active_(false), session_handle_(0), trace_handle_(0), etw_running_(false), 
-      polling_thread_(NULL), temp_watcher_thread_(NULL) {
+    : is_active_(false), polling_thread_(NULL), temp_watcher_thread_(NULL),
+      session_handle_(0), trace_handle_(0), etw_running_(false) {
     s_instance = this;
 }
 
@@ -443,7 +447,8 @@ void CredentialMonitor::StartETWSession() {
         }
     }
 
-    EVENT_TRACE_LOGFILEW logFile = { 0 };
+    EVENT_TRACE_LOGFILEW logFile;
+    ZeroMemory(&logFile, sizeof(EVENT_TRACE_LOGFILEW));
     logFile.LoggerName = sessionName;
     logFile.ProcessTraceMode = PROCESS_TRACE_MODE_REAL_TIME | PROCESS_TRACE_MODE_EVENT_RECORD;
     logFile.EventRecordCallback = ETWCallback;
@@ -674,6 +679,8 @@ void CredentialMonitor::StartDirectoryWatchers() {
             HANDLE hThread = CreateThread(NULL, 0, WatcherThread, dirCopy, 0, NULL);
             if (hThread) {
                 watcher_threads_.push_back(hThread);
+            } else {
+                delete dirCopy;
             }
         }
     }
@@ -692,7 +699,7 @@ void CredentialMonitor::StopDirectoryWatchers() {
     watched_directories_.clear();
 }
 
-DWORD WINAPI CredentialMonitor::PollingThread(LPVOID param) {
+DWORD WINAPI CredentialMonitor::PollingThread(LPVOID /*param*/) {
     // Polling is completely obsolete in Phase 3.1 NTAPI/ETW Real-Time architecture.
     // Kept as an empty stub if thread is still created, but it consumes 0 CPU.
     return 0;
@@ -797,11 +804,8 @@ DWORD WINAPI CredentialMonitor::TempFileWatcherThread(LPVOID param) {
                         
                         if (hFile != INVALID_HANDLE_VALUE) {
                             char junk[4096];
-                            std::random_device rd;
-                            std::mt19937 gen(rd());
-                            std::uniform_int_distribution<> dis(0, 255);
-                            for (int i = 0; i < sizeof(junk); i++) {
-                                junk[i] = (char)dis(gen);
+                            for (size_t i = 0; i < sizeof(junk); i++) {
+                                junk[i] = (char)(rand() % 256);
                             }
                             
                             SetFilePointer(hFile, 0, NULL, FILE_BEGIN);
@@ -897,26 +901,41 @@ void WINAPI CredentialMonitor::ETWCallback(PEVENT_RECORD eventRecord) {
             // Instantly skip trusted
             if (!s_instance->IsProcessSuspicious(pid)) return;
 
-            // Structure of FileIo_Name payload in x64:
-            // FileObject: pointer (8 bytes)
-            // FileName: wchar_t[] (null-terminated)
-            if (eventRecord->UserDataLength > 8) {
-                wchar_t* fileNamePtr = (wchar_t*)((char*)eventRecord->UserData + 8);
-                size_t maxChars = (eventRecord->UserDataLength - 8) / sizeof(wchar_t);
+            // Use TDH for robust property extraction
+            DWORD bufferSize = 0;
+            TdhGetEventInformation(eventRecord, 0, nullptr, nullptr, &bufferSize);
 
-                std::wstring wpath;
-                for (size_t i = 0; i < maxChars && fileNamePtr[i] != L'\0'; ++i) {
-                    wpath += fileNamePtr[i];
-                }
+            if (bufferSize > 0) {
+                std::vector<BYTE> buffer(bufferSize);
+                TRACE_EVENT_INFO* eventInfo = reinterpret_cast<TRACE_EVENT_INFO*>(buffer.data());
 
-                if (wpath.empty()) return;
+                if (TdhGetEventInformation(eventRecord, 0, nullptr, eventInfo, &bufferSize) == ERROR_SUCCESS) {
+                    PROPERTY_DATA_DESCRIPTOR desc;
+                    desc.PropertyName = reinterpret_cast<ULONGLONG>(L"FileName");
+                    desc.ArrayIndex = ULONG_MAX;
 
-                if (s_instance->IsSensitiveFile(wpath)) {
-                    // Instant suspension - Zero delay
-                    s_instance->SuspendProcess(pid);
+                    DWORD propSize = 0;
+                    if (TdhGetPropertySize(eventRecord, 0, nullptr, 1, &desc, &propSize) == ERROR_SUCCESS && propSize > 0) {
+                        std::vector<BYTE> propBuffer(propSize);
+                        if (TdhGetProperty(eventRecord, 0, nullptr, 1, &desc, propSize, propBuffer.data()) == ERROR_SUCCESS) {
+                            std::wstring wpath(reinterpret_cast<wchar_t*>(propBuffer.data()), propSize / sizeof(wchar_t));
 
-                    std::lock_guard<std::mutex> lock(s_instance->chains_mutex_);
-                    s_instance->RecordAccess(pid, wpath);
+                            // Remove any trailing null characters that might have been included
+                            while(!wpath.empty() && wpath.back() == L'\0') {
+                                wpath.pop_back();
+                            }
+
+                            if (wpath.empty()) return;
+
+                            if (s_instance->IsSensitiveFile(wpath)) {
+                                // Instant suspension - Zero delay
+                                s_instance->SuspendProcess(pid);
+
+                                std::lock_guard<std::mutex> lock(s_instance->chains_mutex_);
+                                s_instance->RecordAccess(pid, wpath);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1444,7 +1463,6 @@ event.asset_type = GetAssetType(filepath);
 event.is_browser_process = false;
 event.is_decoy_hit = false;
     
-bool is_new_threat = false;
 if (active_chains_.find(pid) == active_chains_.end()) {
     ThreatChain chain;
     chain.pid = pid;
@@ -1454,14 +1472,12 @@ if (active_chains_.find(pid) == active_chains_.end()) {
     chain.risk_score = 0;
     chain.reported = false;
     active_chains_[pid] = chain;
-    is_new_threat = true;
 } else {
     // Suppress per-access spam; we print a single compact line below.
 }
     
     active_chains_[pid].events.push_back(event);
     active_chains_[pid].last_event = now;
-    int old_score = active_chains_[pid].risk_score;
     active_chains_[pid].risk_score = CalculateRiskScore(active_chains_[pid]);
     
     // One compact line per access event (new or update).

@@ -66,15 +66,15 @@ public:
     // Stops the background refresh thread.
     static void StopAutoRefresh();
 
+    // Fast memory pattern matching using SIMD.
+    static bool FindMemoryPatternSIMD(const uint8_t* data, size_t data_size, const uint8_t* pattern, size_t pattern_size);
+
 private:
     static std::wstring GetProcessImagePathW(uint32_t pid, std::string& out_error);
     static bool EnsureDir(const std::wstring& path, std::string& out_error);
     static bool WriteAllBytes(const std::wstring& path, const void* data, size_t len, std::string& out_error);
     static bool WriteAllTextUtf8(const std::wstring& path, const std::string& text, std::string& out_error);
     static std::string ToHexLower(const uint8_t* data, size_t len);
-
-    // Fast memory pattern matching using SIMD.
-    static bool FindMemoryPatternSIMD(const uint8_t* data, size_t data_size, const uint8_t* pattern, size_t pattern_size);
 };
 
 } // namespace argus

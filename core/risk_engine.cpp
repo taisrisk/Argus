@@ -112,7 +112,7 @@ void RiskEngine::AnalyzeFileEvents(const std::vector<FileAccessEvent>& events) {
     }
 }
 
-void RiskEngine::AnalyzeProcessEvents(const std::vector<ProcessEvent>& events) {
+void RiskEngine::AnalyzeProcessEvents(const std::vector<ProcessEvent>& /*events*/) {
     if (!is_active_) {
         return;
     }

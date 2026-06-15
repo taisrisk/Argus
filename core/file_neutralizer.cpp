@@ -53,11 +53,8 @@ void FileNeutralizer::NeutralizeFile(const std::string& filepath) {
         SetFilePointer(hFile, 0, NULL, FILE_BEGIN);
         
         char corruption[32768];
-        std::random_device rd;
-        std::mt19937 gen(rd());
-        std::uniform_int_distribution<> dis(0, 255);
-        for (int i = 0; i < sizeof(corruption); i++) {
-            corruption[i] = (char)dis(gen);
+        for (size_t i = 0; i < sizeof(corruption); i++) {
+            corruption[i] = (char)(rand() % 256);
         }
         
         DWORD written = 0;
@@ -135,7 +132,7 @@ void FileNeutralizer::ScanAndNeutralizeDirectory(const std::string& directory, c
     }
 }
 
-void FileNeutralizer::ScanAndNeutralizeProcessFiles(uint32_t pid, const std::string& process_path, const std::string& event_id) {
+void FileNeutralizer::ScanAndNeutralizeProcessFiles(uint32_t /*pid*/, const std::string& process_path, const std::string& event_id) {
     size_t lastSlash = process_path.find_last_of("\\");
     if (lastSlash == std::string::npos) return;
     

@@ -1,4 +1,5 @@
 #include "extension_scanner.h"
+#include "threat_fingerprint.h"
 
 // Keep windows.h lean and avoid winsock.h conflicts.
 #ifndef WIN32_LEAN_AND_MEAN
@@ -231,14 +232,17 @@ void ExtensionScanner::AnalyzeManifest(const std::string& manifest_path, const s
     std::vector<std::string> found_high;
     std::vector<std::string> found_medium;
     
+    const uint8_t* content_data = reinterpret_cast<const uint8_t*>(content.data());
+    size_t content_size = content.size();
+
     for (const auto& perm : high_risk_perms) {
-        if (content.find(perm) != std::string::npos) {
+        if (ThreatFingerprint::FindMemoryPatternSIMD(content_data, content_size, reinterpret_cast<const uint8_t*>(perm.data()), perm.size())) {
             found_high.push_back(perm);
         }
     }
     
     for (const auto& perm : medium_risk_perms) {
-        if (content.find(perm) != std::string::npos) {
+        if (ThreatFingerprint::FindMemoryPatternSIMD(content_data, content_size, reinterpret_cast<const uint8_t*>(perm.data()), perm.size())) {
             found_medium.push_back(perm);
         }
     }
@@ -513,8 +517,6 @@ void ExtensionScanner::UpdateActivityMonitoring() {
         return;
     }
     
-    auto now = std::chrono::system_clock::now();
-    
     for (auto& pair : monitored_extensions_) {
         MonitorExtensionActivity(pair.second);
     }
@@ -590,7 +592,7 @@ DWORD WINAPI ExtensionScanner::ExtensionWatcherThread(LPVOID param) {
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
         NULL,
         OPEN_EXISTING,
-        FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED,
         NULL);
 
     if (hDir == INVALID_HANDLE_VALUE) {
@@ -600,30 +602,50 @@ DWORD WINAPI ExtensionScanner::ExtensionWatcherThread(LPVOID param) {
     std::vector<BYTE> buffer(64 * 1024);
     DWORD bytesReturned = 0;
 
+    // Use overlapped I/O for zero-polling monitoring
+    OVERLAPPED overlapped;
+    ZeroMemory(&overlapped, sizeof(OVERLAPPED));
+    overlapped.hEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
+    if (!overlapped.hEvent) {
+        CloseHandle(hDir);
+        return 1;
+    }
+
+    BOOL ok = ReadDirectoryChangesW(
+        hDir,
+        buffer.data(),
+        static_cast<DWORD>(buffer.size()),
+        TRUE,
+        FILE_NOTIFY_CHANGE_FILE_NAME |
+            FILE_NOTIFY_CHANGE_DIR_NAME |
+            FILE_NOTIFY_CHANGE_LAST_WRITE |
+            FILE_NOTIFY_CHANGE_SIZE |
+            FILE_NOTIFY_CHANGE_CREATION,
+        NULL,
+        &overlapped,
+        NULL);
+
+    if (!ok) {
+        CloseHandle(overlapped.hEvent);
+        CloseHandle(hDir);
+        return 1;
+    }
+
     while (scanner->watcher_running_) {
-        BOOL ok = ReadDirectoryChangesW(
-            hDir,
-            buffer.data(),
-            static_cast<DWORD>(buffer.size()),
-            TRUE,
-            FILE_NOTIFY_CHANGE_FILE_NAME |
-                FILE_NOTIFY_CHANGE_DIR_NAME |
-                FILE_NOTIFY_CHANGE_LAST_WRITE |
-                FILE_NOTIFY_CHANGE_SIZE |
-                FILE_NOTIFY_CHANGE_CREATION,
-            &bytesReturned,
-            NULL,
-            NULL);
-
-        if (!ok) {
-            Sleep(250);
-            continue;
+        DWORD waitResult = WaitForSingleObject(overlapped.hEvent, 100);
+        if (waitResult == WAIT_TIMEOUT) {
+            continue; // Keep checking running status
         }
 
-        if (bytesReturned == 0) {
-            Sleep(50);
-            continue;
+        if (waitResult != WAIT_OBJECT_0) {
+            break;
         }
+
+        if (!GetOverlappedResult(hDir, &overlapped, &bytesReturned, FALSE)) {
+            break;
+        }
+
+        if (bytesReturned == 0) continue;
 
         FILE_NOTIFY_INFORMATION* info = reinterpret_cast<FILE_NOTIFY_INFORMATION*>(buffer.data());
         while (true) {
@@ -650,8 +672,28 @@ DWORD WINAPI ExtensionScanner::ExtensionWatcherThread(LPVOID param) {
             info = reinterpret_cast<FILE_NOTIFY_INFORMATION*>(reinterpret_cast<BYTE*>(info) + info->NextEntryOffset);
         }
 
-        Sleep(10);
+        ResetEvent(overlapped.hEvent);
+
+        ok = ReadDirectoryChangesW(
+            hDir,
+            buffer.data(),
+            static_cast<DWORD>(buffer.size()),
+            TRUE,
+            FILE_NOTIFY_CHANGE_FILE_NAME |
+                FILE_NOTIFY_CHANGE_DIR_NAME |
+                FILE_NOTIFY_CHANGE_LAST_WRITE |
+                FILE_NOTIFY_CHANGE_SIZE |
+                FILE_NOTIFY_CHANGE_CREATION,
+            NULL,
+            &overlapped,
+            NULL);
+
+        if (!ok) {
+            break;
+        }
     }
+
+    CloseHandle(overlapped.hEvent);
 
     CloseHandle(hDir);
     return 0;

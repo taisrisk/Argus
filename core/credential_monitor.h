@@ -186,8 +186,8 @@ private:
     
     TRACEHANDLE session_handle_;
     TRACEHANDLE trace_handle_;
-    std::thread etw_thread_;
     std::atomic<bool> etw_running_;
+    std::thread etw_thread_;
     std::mutex chains_mutex_;
     
     static CredentialMonitor* s_instance;

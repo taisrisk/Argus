@@ -150,6 +150,7 @@ private:
     void StartETWSession();
     void StopETWSession();
     static void WINAPI ETWCallback(PEVENT_RECORD eventRecord);
+    static const GUID FileIoGuid;
     
     void CheckFileChanges();
     std::vector<uint32_t> FindProcessesWithFileOpen(const std::string& filepath);

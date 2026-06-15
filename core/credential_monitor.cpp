@@ -35,6 +35,10 @@ typedef VOID (NTAPI *PIO_APC_ROUTINE_CUSTOM)(
     ULONG Reserved
 );
 
+typedef NTSTATUS (NTAPI *pfnNtSuspendProcess)(HANDLE ProcessHandle);
+typedef NTSTATUS (NTAPI *pfnNtResumeProcess)(HANDLE ProcessHandle);
+typedef NTSTATUS (NTAPI *pfnNtTerminateProcess)(HANDLE ProcessHandle, NTSTATUS ExitStatus);
+
 extern "C" NTSTATUS NTAPI NtNotifyChangeDirectoryFile(
     HANDLE FileHandle,
     HANDLE Event,
@@ -84,8 +88,8 @@ static void PrintThreatCompactLine(
     if (correlator) {
         auto* c = const_cast<SignalCorrelator*>(correlator)->AnalyzeProcess(pid);
         if (c) {
-            totalSignals = static_cast<int>(c->signals.size());
-            corroborated = c->corroboration_count;
+            totalSignals = c->flags != 0 ? 1 : 0; // Simplified for bitwise flags
+            corroborated = c->flags != 0 ? 1 : 0;
         }
     }
 
@@ -145,69 +149,57 @@ public:
 
 CredentialMonitor* CredentialMonitor::s_instance = nullptr;
 
+const GUID CredentialMonitor::FileIoGuid =
+    { 0x90cbdc39, 0x4a3e, 0x11d1, { 0x84, 0xf4, 0x00, 0x00, 0xf8, 0x04, 0x64, 0xe3 } };
+
 CredentialMonitor::CredentialMonitor() 
     : is_active_(false), session_handle_(0), trace_handle_(0), etw_running_(false), 
       polling_thread_(NULL), temp_watcher_thread_(NULL) {
     s_instance = this;
 }
 
-static bool SetAllThreadsSuspendState(uint32_t pid, bool suspend) {
-    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-    if (snapshot == INVALID_HANDLE_VALUE) {
-        return false;
+// Cache NTAPI function pointers
+static pfnNtSuspendProcess g_NtSuspendProcess = nullptr;
+static pfnNtResumeProcess g_NtResumeProcess = nullptr;
+static pfnNtTerminateProcess g_NtTerminateProcess = nullptr;
+
+static void InitNtApi() {
+    static bool initialized = false;
+    if (initialized) return;
+
+    HMODULE hNtDll = GetModuleHandleW(L"ntdll.dll");
+    if (hNtDll) {
+        g_NtSuspendProcess = (pfnNtSuspendProcess)GetProcAddress(hNtDll, "NtSuspendProcess");
+        g_NtResumeProcess = (pfnNtResumeProcess)GetProcAddress(hNtDll, "NtResumeProcess");
+        g_NtTerminateProcess = (pfnNtTerminateProcess)GetProcAddress(hNtDll, "NtTerminateProcess");
     }
-
-    THREADENTRY32 te;
-    te.dwSize = sizeof(te);
-
-    bool any = false;
-    bool ok_all = true;
-
-    if (Thread32First(snapshot, &te)) {
-        do {
-            if (te.th32OwnerProcessID != pid) {
-                continue;
-            }
-
-            any = true;
-            HANDLE hThread = OpenThread(THREAD_SUSPEND_RESUME, FALSE, te.th32ThreadID);
-            if (!hThread) {
-                ok_all = false;
-                continue;
-            }
-
-            if (suspend) {
-                if (SuspendThread(hThread) == (DWORD)-1) {
-                    ok_all = false;
-                }
-            } else {
-                // Resume until fully resumed.
-                for (;;) {
-                    DWORD prev = ResumeThread(hThread);
-                    if (prev == (DWORD)-1) {
-                        ok_all = false;
-                        break;
-                    }
-                    if (prev <= 1) {
-                        break;
-                    }
-                }
-            }
-
-            CloseHandle(hThread);
-        } while (Thread32Next(snapshot, &te));
-    }
-
-    CloseHandle(snapshot);
-    return any && ok_all;
+    initialized = true;
 }
 
 bool CredentialMonitor::SuspendProcess(uint32_t pid) {
-    return SetAllThreadsSuspendState(pid, true);
+    InitNtApi();
+    if (!g_NtSuspendProcess) return false;
+
+    HANDLE hProcess = OpenProcess(PROCESS_SUSPEND_RESUME, FALSE, pid);
+    if (!hProcess) return false;
+
+    NTSTATUS status = g_NtSuspendProcess(hProcess);
+    CloseHandle(hProcess);
+
+    return NT_SUCCESS(status);
 }
 
 bool CredentialMonitor::ResumeProcess(uint32_t pid) {
-    return SetAllThreadsSuspendState(pid, false);
+    InitNtApi();
+    if (!g_NtResumeProcess) return false;
+
+    HANDLE hProcess = OpenProcess(PROCESS_SUSPEND_RESUME, FALSE, pid);
+    if (!hProcess) return false;
+
+    NTSTATUS status = g_NtResumeProcess(hProcess);
+    CloseHandle(hProcess);
+
+    return NT_SUCCESS(status);
 }
 
 bool CredentialMonitor::ShouldEmergencyTerminateSingleSignal(AssetType asset_type) const {
@@ -372,8 +364,10 @@ bool CredentialMonitor::Initialize() {
     polling_thread_ = CreateThread(NULL, 0, PollingThread, this, 0, NULL);
     temp_watcher_thread_ = CreateThread(NULL, 0, TempFileWatcherThread, this, 0, NULL);
     
+    StartETWSession();
+
     std::cout << "[CredentialMonitor] Phase 3.1 - Multi-signal EDR mesh active" << std::endl;
-    std::cout << "[CredentialMonitor] Watchdogs: File Identity | Handle Monitor | Signal Correlator | ETW" << std::endl;
+    std::cout << "[CredentialMonitor] Watchdogs: File Identity | Handle Monitor | Signal Correlator | ETW Real-Time I/O" << std::endl;
     
     return true;
 }
@@ -413,11 +407,82 @@ void CredentialMonitor::Shutdown() {
 }
 
 void CredentialMonitor::StartETWSession() {
+    if (session_handle_) return;
+
+    EVENT_TRACE_PROPERTIES* properties = (EVENT_TRACE_PROPERTIES*)malloc(sizeof(EVENT_TRACE_PROPERTIES) + 1024);
+    if (!properties) return;
+
+    ZeroMemory(properties, sizeof(EVENT_TRACE_PROPERTIES) + 1024);
+    properties->Wnode.BufferSize = sizeof(EVENT_TRACE_PROPERTIES) + 1024;
+    properties->Wnode.Flags = WNODE_FLAG_TRACED_GUID;
+    properties->Wnode.ClientContext = 1; // QPC clock resolution
+    properties->Wnode.Guid = SystemTraceControlGuid;
+    properties->EnableFlags = EVENT_TRACE_FLAG_FILE_IO | EVENT_TRACE_FLAG_PROCESS;
+    properties->LogFileMode = EVENT_TRACE_REAL_TIME_MODE;
+    properties->FlushTimer = 1;
+    properties->LoggerNameOffset = sizeof(EVENT_TRACE_PROPERTIES);
+
+    wchar_t sessionName[] = L"NT Kernel Logger";
+
+    ULONG status = StartTraceW(&session_handle_, sessionName, properties);
+    if (status != ERROR_SUCCESS && status != ERROR_ALREADY_EXISTS) {
+        free(properties);
+        return;
+    }
+
+    if (status == ERROR_ALREADY_EXISTS) {
+        ControlTraceW(0, sessionName, properties, EVENT_TRACE_CONTROL_STOP);
+        status = StartTraceW(&session_handle_, sessionName, properties);
+        if (status != ERROR_SUCCESS) {
+            free(properties);
+            return;
+        }
+    }
+
+    EVENT_TRACE_LOGFILEW logFile = { 0 };
+    logFile.LoggerName = sessionName;
+    logFile.ProcessTraceMode = PROCESS_TRACE_MODE_REAL_TIME | PROCESS_TRACE_MODE_EVENT_RECORD;
+    logFile.EventRecordCallback = ETWCallback;
+    logFile.Context = this;
+
+    trace_handle_ = OpenTraceW(&logFile);
+    if (trace_handle_ == INVALID_PROCESSTRACE_HANDLE) {
+        StopTraceW(session_handle_, sessionName, properties);
+        session_handle_ = 0;
+        free(properties);
+        return;
+    }
+
+    etw_running_ = true;
+    etw_thread_ = std::thread([this]() {
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+        ProcessTrace(&trace_handle_, 1, 0, 0);
+    });
+
+    free(properties);
 }
 
 void CredentialMonitor::StopETWSession() {
     etw_running_ = false;
-    
+
+    if (trace_handle_ != 0 && trace_handle_ != INVALID_PROCESSTRACE_HANDLE) {
+        CloseTrace(trace_handle_);
+        trace_handle_ = 0;
+    }
+
+    if (session_handle_) {
+        EVENT_TRACE_PROPERTIES* properties = (EVENT_TRACE_PROPERTIES*)malloc(sizeof(EVENT_TRACE_PROPERTIES) + 1024);
+        if (properties) {
+            ZeroMemory(properties, sizeof(EVENT_TRACE_PROPERTIES) + 1024);
+            properties->Wnode.BufferSize = sizeof(EVENT_TRACE_PROPERTIES) + 1024;
+            properties->Wnode.Guid = SystemTraceControlGuid;
+            properties->LoggerNameOffset = sizeof(EVENT_TRACE_PROPERTIES);
+            ControlTraceW(session_handle_, L"NT Kernel Logger", properties, EVENT_TRACE_CONTROL_STOP);
+            free(properties);
+        }
+        session_handle_ = 0;
+    }
+
     if (etw_thread_.joinable()) {
         etw_thread_.join();
     }
@@ -624,13 +689,8 @@ void CredentialMonitor::StopDirectoryWatchers() {
 }
 
 DWORD WINAPI CredentialMonitor::PollingThread(LPVOID param) {
-    CredentialMonitor* monitor = (CredentialMonitor*)param;
-    
-    while (monitor->etw_running_) {
-        monitor->CheckFileChanges();
-        Sleep(1);
-    }
-    
+    // Polling is completely obsolete in Phase 3.1 NTAPI/ETW Real-Time architecture.
+    // Kept as an empty stub if thread is still created, but it consumes 0 CPU.
     return 0;
 }
 
@@ -820,6 +880,40 @@ DWORD WINAPI CredentialMonitor::TempFileWatcherThread(LPVOID param) {
 }
 
 void WINAPI CredentialMonitor::ETWCallback(PEVENT_RECORD eventRecord) {
+    if (!s_instance || !s_instance->etw_running_) return;
+
+    if (IsEqualGUID(eventRecord->EventHeader.ProviderId, FileIoGuid)) {
+        // Opcode 64 is FileIo_Name
+        if (eventRecord->EventHeader.EventDescriptor.Opcode == 64) {
+            uint32_t pid = eventRecord->EventHeader.ProcessId;
+
+            // Instantly skip trusted
+            if (!s_instance->IsProcessSuspicious(pid)) return;
+
+            // Structure of FileIo_Name payload in x64:
+            // FileObject: pointer (8 bytes)
+            // FileName: wchar_t[] (null-terminated)
+            if (eventRecord->UserDataLength > 8) {
+                wchar_t* fileNamePtr = (wchar_t*)((char*)eventRecord->UserData + 8);
+                size_t maxChars = (eventRecord->UserDataLength - 8) / sizeof(wchar_t);
+
+                std::wstring wpath;
+                for (size_t i = 0; i < maxChars && fileNamePtr[i] != L'\0'; ++i) {
+                    wpath += fileNamePtr[i];
+                }
+
+                if (wpath.empty()) return;
+
+                if (s_instance->IsSensitiveFile(wpath)) {
+                    // Instant suspension - Zero delay
+                    s_instance->SuspendProcess(pid);
+
+                    std::lock_guard<std::mutex> lock(s_instance->chains_mutex_);
+                    s_instance->RecordAccess(pid, wpath);
+                }
+            }
+        }
+    }
 }
 
 // If a process is already known-bad (hash exists in threats/), terminate immediately.
@@ -1235,16 +1329,16 @@ bool is_indirect = has_identity && file_identity_tracker_.IsReparsePoint(filepat
         // Record signal for correlation
         AssetType asset_type = GetAssetType(filepath);
         if (asset_type == AssetType::LoginData || asset_type == AssetType::LocalState) {
-            signal_correlator_.RecordSignal(SignalType::FileAccess, pid, 30, filepath_narrow);
+            signal_correlator_.RecordSignal(pid, FLAG_UNTRUSTED_PID | FLAG_SENSITIVE_HANDLE);
         } else if (asset_type == AssetType::Cookies) {
-            signal_correlator_.RecordSignal(SignalType::FileAccess, pid, 10, filepath_narrow);
+            signal_correlator_.RecordSignal(pid, FLAG_UNTRUSTED_PID | FLAG_SENSITIVE_HANDLE);
         }
         
         ProcessActivity* activity = file_identity_tracker_.GetProcessActivity(pid);
         if (activity) {
             if (activity->has_temp_staging) {
                 // Multi-signal detected: file access + temp staging
-                signal_correlator_.RecordSignal(SignalType::TempStaging, pid, 40, "Temp DB staging detected");
+                signal_correlator_.RecordSignal(pid, FLAG_TEMP_STAGING);
                 
                 std::cout << "\n!!! CRITICAL: STAGING + CREDENTIAL ACCESS !!!" << std::endl;
                 std::cout << "Behavior Score: " << activity->behavior_score << std::endl;
@@ -1399,7 +1493,7 @@ if (active_chains_.find(pid) == active_chains_.end()) {
         // Already printed merged line above.
 
         // Record a strong signal, but do not terminate on this alone.
-        signal_correlator_.RecordSignal(SignalType::FileAccess, pid, 30, "Login Data accessed");
+        signal_correlator_.RecordSignal(pid, FLAG_UNTRUSTED_PID | FLAG_SENSITIVE_HANDLE);
 
         if (ShouldEmergencyTerminateSingleSignal(event.asset_type)) {
             PrintThreatCompactLine(
@@ -1431,7 +1525,7 @@ if (active_chains_.find(pid) == active_chains_.end()) {
         // Already printed merged line above.
         
         // Record encryption key access signal
-        signal_correlator_.RecordSignal(SignalType::EncryptionKeyAccess, pid, 50, "Master key accessed");
+        signal_correlator_.RecordSignal(pid, FLAG_UNTRUSTED_PID | FLAG_SENSITIVE_HANDLE);
         
         if (ShouldEmergencyTerminateSingleSignal(event.asset_type)) {
             PrintThreatCompactLine(
@@ -1507,6 +1601,9 @@ if (active_chains_.find(pid) == active_chains_.end()) {
 }
 
 bool CredentialMonitor::KillProcess(uint32_t pid) {
+    InitNtApi();
+    if (!g_NtTerminateProcess) return false;
+
     HANDLE hProcess = OpenProcess(PROCESS_TERMINATE, FALSE, pid);
     if (!hProcess) {
         hProcess = OpenProcess(PROCESS_ALL_ACCESS, FALSE, pid);
@@ -1515,10 +1612,10 @@ bool CredentialMonitor::KillProcess(uint32_t pid) {
         }
     }
     
-    BOOL result = TerminateProcess(hProcess, 1);
+    NTSTATUS status = g_NtTerminateProcess(hProcess, 1);
     CloseHandle(hProcess);
     
-    if (result) {
+    if (NT_SUCCESS(status)) {
         active_chains_.erase(pid);
         return true;
     }

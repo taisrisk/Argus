@@ -78,6 +78,10 @@ BOOL WINAPI ConsoleHandler(DWORD signal) {
 }
 
 int main(int argc, char* argv[]) {
+    // Escalate process priority for zero-latency execution
+    SetPriorityClass(GetCurrentProcess(), REALTIME_PRIORITY_CLASS);
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+
 if (!SetConsoleCtrlHandler(ConsoleHandler, TRUE)) {
     std::cerr << "Failed to set console handler" << std::endl;
     return 1;

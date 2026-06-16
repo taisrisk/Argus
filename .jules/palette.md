@@ -1,0 +1,3 @@
+## 2024-06-16 - [Startup UI Visual Hierarchy]
+**Learning:** Terminal output with a high density of toggles (like "1) Feature [ON]") causes cognitive strain when monochromatic. Adding explicit visual indicators (e.g. Green for ON, Dim for OFF) dramatically improves scanability, especially for security tooling where configuration states are critical.
+**Action:** Always utilize the existing console color formatting libraries (`argus::ConsoleFormat::PrintColored`) in CLI applications to enhance visual hierarchy for boolean states and critical titles.

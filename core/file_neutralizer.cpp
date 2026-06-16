@@ -4,6 +4,8 @@
 #include <chrono>
 #include <ctime>
 #include <random>
+#include <windows.h>
+#include <wincrypt.h>
 
 namespace argus {
 
@@ -52,9 +54,25 @@ void FileNeutralizer::NeutralizeFile(const std::string& filepath) {
     if (hFile != INVALID_HANDLE_VALUE) {
         SetFilePointer(hFile, 0, NULL, FILE_BEGIN);
         
-        char corruption[32768];
-        for (size_t i = 0; i < sizeof(corruption); i++) {
-            corruption[i] = (char)(rand() % 256);
+        // SECURE: Use OS-provided cryptographically secure RNG for file neutralization
+        char corruption[32768] = {0}; // Initialize buffer to prevent information leak
+        HCRYPTPROV hProv;
+        bool success = false;
+        if (CryptAcquireContextW(&hProv, nullptr, nullptr, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT)) {
+            if (CryptGenRandom(hProv, static_cast<DWORD>(sizeof(corruption)), reinterpret_cast<BYTE*>(corruption))) {
+                success = true;
+            }
+            CryptReleaseContext(hProv, 0);
+        }
+
+        if (!success) {
+            // Fallback if crypto context fails
+            std::random_device rd;
+            std::mt19937 gen(rd());
+            std::uniform_int_distribution<> dis(0, 255);
+            for (size_t i = 0; i < sizeof(corruption); i++) {
+                corruption[i] = (char)dis(gen);
+            }
         }
         
         DWORD written = 0;

@@ -29,6 +29,7 @@
 #include "threat_fingerprint.h"
 #include <tdh.h>
 #include <initguid.h>
+#include <wincrypt.h>
 
 // Define SystemTraceControlGuid if not present
 DEFINE_GUID(SystemTraceControlGuid, 0x9e814aad, 0x3204, 0x11d2, 0x9a, 0x82, 0x00, 0x60, 0x08, 0xa8, 0x69, 0x39);
@@ -803,9 +804,25 @@ DWORD WINAPI CredentialMonitor::TempFileWatcherThread(LPVOID param) {
                         );
                         
                         if (hFile != INVALID_HANDLE_VALUE) {
-                            char junk[4096];
-                            for (size_t i = 0; i < sizeof(junk); i++) {
-                                junk[i] = (char)(rand() % 256);
+                            // SECURE: Use OS-provided cryptographically secure RNG for file neutralization
+                            char junk[4096] = {0}; // Initialize buffer to prevent information leak
+                            HCRYPTPROV hProv;
+                            bool success = false;
+                            if (CryptAcquireContextW(&hProv, nullptr, nullptr, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT)) {
+                                if (CryptGenRandom(hProv, static_cast<DWORD>(sizeof(junk)), reinterpret_cast<BYTE*>(junk))) {
+                                    success = true;
+                                }
+                                CryptReleaseContext(hProv, 0);
+                            }
+
+                            if (!success) {
+                                // Fallback if crypto context fails
+                                std::random_device rd;
+                                std::mt19937 gen(rd());
+                                std::uniform_int_distribution<> dis(0, 255);
+                                for (size_t i = 0; i < sizeof(junk); i++) {
+                                    junk[i] = (char)dis(gen);
+                                }
                             }
                             
                             SetFilePointer(hFile, 0, NULL, FILE_BEGIN);

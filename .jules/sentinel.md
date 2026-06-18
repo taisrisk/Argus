@@ -1,0 +1,4 @@
+## 2024-05-24 - Cryptographically Weak PRNG for Data Neutralization
+**Vulnerability:** Found `rand()` being used for data neutralization/overwriting (e.g., in `core/file_neutralizer.cpp` and `core/credential_monitor.cpp`), along with uninitialized local arrays for the overwriting buffer.
+**Learning:** For security-sensitive data neutralization, predictable PRNGs like `rand()` can be reverse-engineered, rendering the neutralization ineffective. Furthermore, failing to zero-initialize buffers can result in an Information Disclosure vulnerability (CWE-200) where residual memory is written to disk if the RNG or the fallback mechanism fails silently.
+**Prevention:** Use cryptographically secure OS APIs (e.g., `CryptGenRandom` via `<wincrypt.h>`) for sensitive random number generation, and always explicitly zero-initialize local buffers (e.g., `char buffer[1024] = {0};`) to fail safely.

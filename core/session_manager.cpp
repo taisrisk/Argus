@@ -2,6 +2,8 @@
 #include <sstream>
 #include <iomanip>
 #include <random>
+#include <windows.h>
+#include <wincrypt.h>
 
 namespace argus {
 
@@ -47,14 +49,17 @@ std::string SessionManager::GenerateSessionId() {
     auto now = std::chrono::system_clock::now();
     auto timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
     
-    std::random_device rd;
-    std::mt19937 gen(rd());
-    std::uniform_int_distribution<> dis(0, 15);
+    uint8_t rand_bytes[8] = {0};
+    HCRYPTPROV hProv = 0;
+    if (CryptAcquireContextA(&hProv, NULL, NULL, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT | CRYPT_SILENT)) {
+        CryptGenRandom(hProv, sizeof(rand_bytes), (BYTE*)rand_bytes);
+        CryptReleaseContext(hProv, 0);
+    }
     
     std::stringstream ss;
     ss << "argus_" << timestamp << "_";
     for (int i = 0; i < 8; ++i) {
-        ss << std::hex << dis(gen);
+        ss << std::hex << (int)(rand_bytes[i] % 16);
     }
     
     return ss.str();

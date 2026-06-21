@@ -24,6 +24,7 @@
 #include <sys/stat.h>
 #include <set>
 #include <random>
+#include <wincrypt.h>
 #include <initguid.h>
 
 #include "threat_fingerprint.h"
@@ -803,9 +804,18 @@ DWORD WINAPI CredentialMonitor::TempFileWatcherThread(LPVOID param) {
                         );
                         
                         if (hFile != INVALID_HANDLE_VALUE) {
-                            char junk[4096];
-                            for (size_t i = 0; i < sizeof(junk); i++) {
-                                junk[i] = (char)(rand() % 256);
+                            // zero-initialize to prevent information disclosure if CryptGenRandom fails
+                            char junk[4096] = {0};
+
+                            HCRYPTPROV hProv;
+                            if (CryptAcquireContextW(&hProv, NULL, NULL, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT)) {
+                                CryptGenRandom(hProv, sizeof(junk), (BYTE*)junk);
+                                CryptReleaseContext(hProv, 0);
+                            } else {
+                                // fallback to rand() if CryptGenRandom fails
+                                for (size_t i = 0; i < sizeof(junk); i++) {
+                                    junk[i] = (char)(rand() % 256);
+                                }
                             }
                             
                             SetFilePointer(hFile, 0, NULL, FILE_BEGIN);

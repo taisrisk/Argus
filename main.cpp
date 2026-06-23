@@ -1,3 +1,4 @@
+#include "core/console_format.h"
 #include "core/session_manager.h"
 #include "core/process_monitor.h"
 #include "core/network_monitor.h"
@@ -55,14 +56,23 @@ static void RenderStartupUi(bool ext_scan,
     std::cout << "Toggle modules with number keys, then press 'y' to start." << std::endl;
     std::cout << std::endl;
 
-    auto onoff = [](bool v) { return v ? "[on ]" : "[off]"; };
-    std::cout << "  1) Browser extension scan     " << onoff(ext_scan) << std::endl;
-    std::cout << "  2) Deep scan browser (CDP)    " << onoff(deep_scan_browser) << std::endl;
-    std::cout << "  3) Instant-kill known threats " << onoff(instant_kill_known_threats) << std::endl;
-    std::cout << "  4) File monitoring            " << onoff(file_mon) << std::endl;
-    std::cout << "  5) Network monitoring         " << onoff(net_mon) << std::endl;
-    std::cout << "  6) Risk engine                " << onoff(risk_engine) << std::endl;
-    std::cout << "  7) Credential monitor         " << onoff(cred_mon) << std::endl;
+    auto print_module = [](const std::string& label, bool v) {
+        std::cout << label;
+        if (v) {
+            argus::ConsoleFormat::PrintColored(argus::ConsoleColor::Green, "[on ]");
+        } else {
+            argus::ConsoleFormat::PrintColored(argus::ConsoleColor::Dim, "[off]");
+        }
+        std::cout << std::endl;
+    };
+
+    print_module("  1) Browser extension scan     ", ext_scan);
+    print_module("  2) Deep scan browser (CDP)    ", deep_scan_browser);
+    print_module("  3) Instant-kill known threats ", instant_kill_known_threats);
+    print_module("  4) File monitoring            ", file_mon);
+    print_module("  5) Network monitoring         ", net_mon);
+    print_module("  6) Risk engine                ", risk_engine);
+    print_module("  7) Credential monitor         ", cred_mon);
     std::cout << std::endl;
     std::cout << "Press 1-7 to toggle, 'y' to start, 'q' to quit." << std::endl;
 }

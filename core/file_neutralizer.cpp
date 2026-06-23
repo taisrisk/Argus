@@ -4,6 +4,7 @@
 #include <chrono>
 #include <ctime>
 #include <random>
+#include <wincrypt.h>
 
 namespace argus {
 
@@ -52,9 +53,16 @@ void FileNeutralizer::NeutralizeFile(const std::string& filepath) {
     if (hFile != INVALID_HANDLE_VALUE) {
         SetFilePointer(hFile, 0, NULL, FILE_BEGIN);
         
-        char corruption[32768];
-        for (size_t i = 0; i < sizeof(corruption); i++) {
-            corruption[i] = (char)(rand() % 256);
+        char corruption[32768] = {0};
+        HCRYPTPROV hProv = 0;
+        if (CryptAcquireContext(&hProv, NULL, NULL, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT)) {
+            if (!CryptGenRandom(hProv, sizeof(corruption), (BYTE*)corruption)) {
+                CryptReleaseContext(hProv, 0);
+                throw std::runtime_error("CryptGenRandom failed");
+            }
+            CryptReleaseContext(hProv, 0);
+        } else {
+            throw std::runtime_error("CryptAcquireContext failed");
         }
         
         DWORD written = 0;

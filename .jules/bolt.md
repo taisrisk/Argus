@@ -1,3 +1,6 @@
 ## 2023-10-24 - Process Scanning Bottleneck
 **Learning:** Process monitoring loops often scan hundreds of processes every 100ms. An O(N^2) comparison using std::find against last seen processes becomes a severe bottleneck (thousands of comparisons per cycle).
 **Action:** Always prefer maintaining sorted states (O(N log N) or O(N)) when dealing with repetitive set comparisons like process diffing. Using `std::set_difference` and `std::move` drastically reduces CPU usage for high-frequency polling.
+## 2024-06-23 - Process Scanning Loop Allocations
+**Learning:** Benchmarking tight loops (e.g., `Process32NextW` polling) revealed severe overhead from repeated `std::string` allocations and `WideCharToMultiByte` conversions for every system process iteration. This micro-windowing architecture is highly sensitive to allocation latency.
+**Action:** When scanning Windows processes, strictly avoid dynamic allocations per iteration. Instead of parsing `szExeFile` into `std::string` to check against an array of strings, use `static const std::wstring` arrays and `_wcsicmp` for zero-allocation, zero-conversion matching. Defer expensive format conversions only to the infrequent branch where a match occurs (e.g., when saving process state).

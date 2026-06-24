@@ -1,0 +1,4 @@
+## 2024-06-24 - Weak PRNG Replaced with Cryptographically Secure Randomization
+**Vulnerability:** The codebase was using `rand() % 256` combined with uninitialized buffers for generating "junk" bytes to overwrite sensitive files during neutralization in `core/file_neutralizer.cpp` and `core/credential_monitor.cpp`.
+**Learning:** `rand()` is a weak PRNG and uninitialized buffers can lead to information disclosure if the overwrite operation fails or behaves unexpectedly. Predictable neutralization patterns are insecure.
+**Prevention:** Always zero-initialize local buffers used for random byte generation or data overwriting. Use OS-provided cryptographically secure APIs like `CryptGenRandom` via `<wincrypt.h>` on Windows instead of standard library random functions.

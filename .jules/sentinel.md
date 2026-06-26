@@ -1,0 +1,4 @@
+## 2024-06-26 - Fix Weak PRNG for Data Neutralization and Session IDs
+**Vulnerability:** Found insecure `rand() % 256` pattern being used to overwrite sensitive files (credentials and SQLite database copies), as well as `std::mt19937` being used for session ID generation.
+**Learning:** `rand()` is a weak, non-cryptographic pseudo-random number generator that can lead to predictable output, meaning data meant to be destroyed could theoretically be recovered or guessed. Similarly, `std::mt19937` is not cryptographically secure and shouldn't be used for session IDs.
+**Prevention:** Use OS-provided cryptographically secure APIs like `CryptGenRandom` via `<wincrypt.h>` on Windows for any security-sensitive random number generation, such as overwriting sensitive files or generating session identifiers. Always zero-initialize local buffers to prevent Information Disclosure in case the RNG function silently fails.

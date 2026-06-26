@@ -1,0 +1,3 @@
+## 2024-11-20 - CLI Visual Hierarchy using Semantic Colors
+**Learning:** Terminal outputs displaying lists of features or configurations (like startup UI toggles) suffer from poor scannability when all text uses the default styling. By applying semantic color-coding to boolean states (e.g., Green for `[on ]`, Dim/Gray for `[off]`) and highlighting critical titles, cognitive strain is reduced and the visual hierarchy is dramatically improved, allowing users to scan configuration states instantly.
+**Action:** When designing or refactoring terminal/CLI user interfaces, leverage existing console formatting functions (e.g., `argus::ConsoleFormat::PrintColoredLine`) to explicitly color-code dynamic states and headers rather than relying solely on plaintext characters.

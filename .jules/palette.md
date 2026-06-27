@@ -1,0 +1,3 @@
+## 2024-06-27 - CLI Color Formatting as a UX Enhancement
+**Learning:** Even in purely command-line C++ applications, applying visual hierarchy and color-coding to critical boolean states significantly reduces cognitive load and improves accessibility for terminal output parsing. Using helper functions rather than raw escape sequences keeps the code clean.
+**Action:** When working on CLI tools, identify high-traffic log or UI outputs (like startup menus) and systematically apply color indicators (e.g., Green for active, Dim for inactive) using the project's existing formatting utilities (e.g., `ConsoleFormat`) to make status easily scannable.

@@ -47,14 +47,20 @@ std::string SessionManager::GenerateSessionId() {
     auto now = std::chrono::system_clock::now();
     auto timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
     
-    std::random_device rd;
-    std::mt19937 gen(rd());
-    std::uniform_int_distribution<> dis(0, 15);
-    
     std::stringstream ss;
     ss << "argus_" << timestamp << "_";
-    for (int i = 0; i < 8; ++i) {
-        ss << std::hex << dis(gen);
+
+    // Security Fix: Use std::random_device, which is backed by cryptographically
+    // secure OS RNGs on modern platforms, replacing the insecure std::mt19937.
+    unsigned char buffer[4] = {0};
+    std::random_device rd;
+
+    for (size_t i = 0; i < sizeof(buffer); ++i) {
+        buffer[i] = rd() & 0xFF;
+    }
+
+    for (size_t i = 0; i < sizeof(buffer); ++i) {
+        ss << std::hex << std::setw(2) << std::setfill('0') << (int)buffer[i];
     }
     
     return ss.str();

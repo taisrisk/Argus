@@ -1,0 +1,4 @@
+## 2024-05-18 - Fix weak PRNG in Session ID generation
+**Vulnerability:** The `SessionManager::GenerateSessionId()` function was generating session IDs using `std::mt19937`, a non-cryptographically secure pseudo-random number generator (PRNG).
+**Learning:** This approach left the session IDs predictable, creating a potential session hijacking or replay vulnerability. The codebase memory explicitly states to avoid weak PRNGs like `std::mt19937` and instead use cryptographically secure alternatives like `BCryptGenRandom`, ensuring the code fails closed if the RNG fails to prevent predictable tokens.
+**Prevention:** Avoid `std::mt19937` and other weak PRNGs for security-sensitive tokens. Always use OS-provided cryptographic RNGs (e.g., `BCryptGenRandom` or `CryptGenRandom`), zero-initialize local buffers to prevent Information Disclosure vulnerabilities, and check return values explicitly to fail closed.

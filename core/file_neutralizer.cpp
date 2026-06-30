@@ -3,7 +3,9 @@
 #include <thread>
 #include <chrono>
 #include <ctime>
-#include <random>
+#include <stdexcept>
+#include <windows.h>
+#include <bcrypt.h>
 
 namespace argus {
 
@@ -52,9 +54,10 @@ void FileNeutralizer::NeutralizeFile(const std::string& filepath) {
     if (hFile != INVALID_HANDLE_VALUE) {
         SetFilePointer(hFile, 0, NULL, FILE_BEGIN);
         
-        char corruption[32768];
-        for (size_t i = 0; i < sizeof(corruption); i++) {
-            corruption[i] = (char)(rand() % 256);
+        char corruption[32768] = {0};
+        if (BCryptGenRandom(NULL, (PUCHAR)corruption, sizeof(corruption), BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0) {
+            CloseHandle(hFile);
+            throw std::runtime_error("Cryptographically secure RNG failed");
         }
         
         DWORD written = 0;

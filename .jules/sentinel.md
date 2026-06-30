@@ -1,0 +1,7 @@
+## 2024-06-30 - Replace weak random number generation with cryptographically secure API
+
+**Vulnerability:** Found multiple usages of predictable pseudo-random number generators (PRNGs), specifically `std::mt19937` with `std::random_device` and `rand()`. These were used for generating session identifiers and initializing garbage data memory buffers before file wiping, posing a security risk of generating predictable tokens and potential information disclosure if buffers aren't wiped properly.
+
+**Learning:** C++ projects often rely on `std::mt19937` or standard C `rand()` due to historical convenience, but neither are meant for cryptographically secure uses. In Windows environments, native APIs such as `BCryptGenRandom` from `<bcrypt.h>` should be utilized to guarantee cryptographically secure bytes using the system's preferred random number generator (`BCRYPT_USE_SYSTEM_PREFERRED_RNG`). Furthermore, if PRNG generation fails, applications must fail closed (e.g., throw a `std::runtime_error`) rather than silently skipping wiping or generating insecure tokens.
+
+**Prevention:** Next time when initializing buffers or generating security-critical keys and IDs, verify that cryptographically secure OS APIs (e.g., `BCryptGenRandom` or `CryptGenRandom`) are being used over `rand()` or `std::mt19937`. Ensure all buffers are locally zero-initialized via `= {0}` and that RNG operations are checked for failure and fail securely (fail closed).

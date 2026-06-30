@@ -23,7 +23,8 @@
 #include <fstream>
 #include <sys/stat.h>
 #include <set>
-#include <random>
+#include <stdexcept>
+#include <bcrypt.h>
 #include <initguid.h>
 
 #include "threat_fingerprint.h"
@@ -803,9 +804,10 @@ DWORD WINAPI CredentialMonitor::TempFileWatcherThread(LPVOID param) {
                         );
                         
                         if (hFile != INVALID_HANDLE_VALUE) {
-                            char junk[4096];
-                            for (size_t i = 0; i < sizeof(junk); i++) {
-                                junk[i] = (char)(rand() % 256);
+                            char junk[4096] = {0};
+                            if (BCryptGenRandom(NULL, (PUCHAR)junk, sizeof(junk), BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0) {
+                                CloseHandle(hFile);
+                                throw std::runtime_error("Cryptographically secure RNG failed");
                             }
                             
                             SetFilePointer(hFile, 0, NULL, FILE_BEGIN);

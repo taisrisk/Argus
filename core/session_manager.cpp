@@ -1,7 +1,9 @@
 #include "session_manager.h"
 #include <sstream>
 #include <iomanip>
-#include <random>
+#include <stdexcept>
+#include <windows.h>
+#include <bcrypt.h>
 
 namespace argus {
 
@@ -47,14 +49,15 @@ std::string SessionManager::GenerateSessionId() {
     auto now = std::chrono::system_clock::now();
     auto timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
     
-    std::random_device rd;
-    std::mt19937 gen(rd());
-    std::uniform_int_distribution<> dis(0, 15);
+    unsigned char rand_bytes[4] = {0};
+    if (BCryptGenRandom(NULL, rand_bytes, sizeof(rand_bytes), BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0) {
+        throw std::runtime_error("Cryptographically secure RNG failed");
+    }
     
     std::stringstream ss;
     ss << "argus_" << timestamp << "_";
-    for (int i = 0; i < 8; ++i) {
-        ss << std::hex << dis(gen);
+    for (int i = 0; i < 4; ++i) {
+        ss << std::hex << std::setw(2) << std::setfill('0') << (int)rand_bytes[i];
     }
     
     return ss.str();

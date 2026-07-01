@@ -4,6 +4,9 @@
 #include <chrono>
 #include <ctime>
 #include <random>
+#include <bcrypt.h>
+
+#pragma comment(lib, "bcrypt.lib")
 
 namespace argus {
 
@@ -52,9 +55,12 @@ void FileNeutralizer::NeutralizeFile(const std::string& filepath) {
     if (hFile != INVALID_HANDLE_VALUE) {
         SetFilePointer(hFile, 0, NULL, FILE_BEGIN);
         
-        char corruption[32768];
-        for (size_t i = 0; i < sizeof(corruption); i++) {
-            corruption[i] = (char)(rand() % 256);
+        char corruption[32768] = {0};
+        // SECURITY ENHANCEMENT: Replace weak rand() with cryptographically secure BCryptGenRandom
+        LONG status = BCryptGenRandom(NULL, (PUCHAR)corruption, (ULONG)sizeof(corruption), BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+        if (status < 0) {
+            CloseHandle(hFile);
+            return; // Fail closed gracefully
         }
         
         DWORD written = 0;

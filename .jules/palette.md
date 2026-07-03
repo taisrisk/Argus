@@ -1,0 +1,3 @@
+## 2024-07-03 - CLI visual hierarchy and scannability
+**Learning:** Adding explicit, consistent color-coding to boolean states in a terminal UI (e.g., Green for ON, Dim for OFF) and distinct colors for titles (e.g., Cyan) dramatically improves scannability and reduces cognitive strain for users parsing dense console outputs.
+**Action:** When designing or refactoring CLI startup UI or complex status grids, prioritize utilizing format helpers like `ConsoleFormat::PrintColoredLine` early on to establish clear visual hierarchies rather than relying purely on text alignment or brackets.

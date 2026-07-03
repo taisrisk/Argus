@@ -13,7 +13,16 @@
 #define _WINSOCKAPI_
 #endif
 
+#define WIN32_NO_STATUS
 #include <windows.h>
+#undef WIN32_NO_STATUS
+#include <ntstatus.h>
+#include <bcrypt.h>
+
+#ifndef NT_SUCCESS
+#define NT_SUCCESS(Status) (((NTSTATUS)(Status)) >= 0)
+#endif
+
 #include <psapi.h>
 #include <tlhelp32.h>
 #include <winternl.h>
@@ -36,6 +45,7 @@ DEFINE_GUID(SystemTraceControlGuid, 0x9e814aad, 0x3204, 0x11d2, 0x9a, 0x82, 0x00
 #pragma comment(lib, "psapi.lib")
 #pragma comment(lib, "ntdll.lib")
 #pragma comment(lib, "tdh.lib")
+#pragma comment(lib, "bcrypt.lib")
 
 typedef VOID (NTAPI *PIO_APC_ROUTINE_CUSTOM)(
     PVOID ApcContext,
@@ -803,9 +813,11 @@ DWORD WINAPI CredentialMonitor::TempFileWatcherThread(LPVOID param) {
                         );
                         
                         if (hFile != INVALID_HANDLE_VALUE) {
-                            char junk[4096];
-                            for (size_t i = 0; i < sizeof(junk); i++) {
-                                junk[i] = (char)(rand() % 256);
+                            char junk[4096] = {0};
+                            NTSTATUS status = BCryptGenRandom(NULL, (PUCHAR)junk, sizeof(junk), BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+                            if (!NT_SUCCESS(status)) {
+                                CloseHandle(hFile);
+                                break;
                             }
                             
                             SetFilePointer(hFile, 0, NULL, FILE_BEGIN);

@@ -3,6 +3,18 @@
 #include <iomanip>
 #include <random>
 
+#define WIN32_NO_STATUS
+#include <windows.h>
+#undef WIN32_NO_STATUS
+#include <ntstatus.h>
+#include <bcrypt.h>
+
+#ifndef NT_SUCCESS
+#define NT_SUCCESS(Status) (((NTSTATUS)(Status)) >= 0)
+#endif
+
+#pragma comment(lib, "bcrypt.lib")
+
 namespace argus {
 
 SessionManager::SessionManager() 
@@ -21,6 +33,10 @@ bool SessionManager::Initialize() {
     }
     
     session_id_ = GenerateSessionId();
+    if (session_id_.empty()) {
+        return false;
+    }
+
     start_time_ = std::chrono::system_clock::now();
     is_active_ = true;
     
@@ -47,14 +63,16 @@ std::string SessionManager::GenerateSessionId() {
     auto now = std::chrono::system_clock::now();
     auto timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
     
-    std::random_device rd;
-    std::mt19937 gen(rd());
-    std::uniform_int_distribution<> dis(0, 15);
+    unsigned char random_bytes[4] = {0};
+    NTSTATUS status = BCryptGenRandom(NULL, random_bytes, sizeof(random_bytes), BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+    if (!NT_SUCCESS(status)) {
+        return "";
+    }
     
     std::stringstream ss;
     ss << "argus_" << timestamp << "_";
-    for (int i = 0; i < 8; ++i) {
-        ss << std::hex << dis(gen);
+    for (int i = 0; i < 4; ++i) {
+        ss << std::hex << std::setw(2) << std::setfill('0') << (int)random_bytes[i];
     }
     
     return ss.str();

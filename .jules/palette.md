@@ -1,0 +1,3 @@
+## 2024-07-04 - Startup UI Scannability
+**Learning:** Users often struggle with scanning monotonic terminal outputs. Explicitly color-coding binary states (Green for ON, Dim for OFF) in CLI applications dramatically improves scannability and reduces cognitive strain compared to simple string flags like "[on ]" vs "[off]".
+**Action:** Always utilize ANSI or OS-specific console formatting tools (like `ConsoleFormat::PrintColored`) to differentiate critical active/inactive states in initialization or status UIs.

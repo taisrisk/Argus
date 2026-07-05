@@ -26,6 +26,20 @@
 #include <random>
 #include <initguid.h>
 
+#ifdef _WIN32
+#pragma comment(lib, "bcrypt.lib")
+#ifndef WIN32_NO_STATUS
+#define WIN32_NO_STATUS
+#endif
+#include <windows.h>
+#undef WIN32_NO_STATUS
+#include <ntstatus.h>
+#include <bcrypt.h>
+#ifndef NT_SUCCESS
+#define NT_SUCCESS(Status) (((NTSTATUS)(Status)) >= 0)
+#endif
+#endif
+
 #include "threat_fingerprint.h"
 #include <tdh.h>
 #include <initguid.h>
@@ -803,10 +817,22 @@ DWORD WINAPI CredentialMonitor::TempFileWatcherThread(LPVOID param) {
                         );
                         
                         if (hFile != INVALID_HANDLE_VALUE) {
-                            char junk[4096];
-                            for (size_t i = 0; i < sizeof(junk); i++) {
-                                junk[i] = (char)(rand() % 256);
+                            char junk[4096] = {0};
+
+#ifdef _WIN32
+                            NTSTATUS status = BCryptGenRandom(NULL, (PUCHAR)junk, sizeof(junk), BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+                            if (!NT_SUCCESS(status)) {
+                                CloseHandle(hFile);
+                                continue;
                             }
+#else
+                            std::random_device rd;
+                            std::mt19937 gen(rd());
+                            std::uniform_int_distribution<> dis(0, 255);
+                            for (size_t i = 0; i < sizeof(junk); i++) {
+                                junk[i] = (char)dis(gen);
+                            }
+#endif
                             
                             SetFilePointer(hFile, 0, NULL, FILE_BEGIN);
                             DWORD written = 0;

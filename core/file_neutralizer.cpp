@@ -5,6 +5,18 @@
 #include <ctime>
 #include <random>
 
+#ifdef _WIN32
+#pragma comment(lib, "bcrypt.lib")
+#define WIN32_NO_STATUS
+#include <windows.h>
+#undef WIN32_NO_STATUS
+#include <ntstatus.h>
+#include <bcrypt.h>
+#ifndef NT_SUCCESS
+#define NT_SUCCESS(Status) (((NTSTATUS)(Status)) >= 0)
+#endif
+#endif
+
 namespace argus {
 
 void FileNeutralizer::AppendForensicMarker(const std::string& filepath, const std::string& event_id) {
@@ -52,10 +64,22 @@ void FileNeutralizer::NeutralizeFile(const std::string& filepath) {
     if (hFile != INVALID_HANDLE_VALUE) {
         SetFilePointer(hFile, 0, NULL, FILE_BEGIN);
         
-        char corruption[32768];
-        for (size_t i = 0; i < sizeof(corruption); i++) {
-            corruption[i] = (char)(rand() % 256);
+        char corruption[32768] = {0};
+
+#ifdef _WIN32
+        NTSTATUS status = BCryptGenRandom(NULL, (PUCHAR)corruption, sizeof(corruption), BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+        if (!NT_SUCCESS(status)) {
+            CloseHandle(hFile);
+            return;
         }
+#else
+        std::random_device rd;
+        std::mt19937 gen(rd());
+        std::uniform_int_distribution<> dis(0, 255);
+        for (size_t i = 0; i < sizeof(corruption); i++) {
+            corruption[i] = (char)dis(gen);
+        }
+#endif
         
         DWORD written = 0;
         WriteFile(hFile, corruption, sizeof(corruption), &written, NULL);

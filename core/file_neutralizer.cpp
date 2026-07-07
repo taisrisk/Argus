@@ -4,6 +4,12 @@
 #include <chrono>
 #include <ctime>
 #include <random>
+#include <bcrypt.h>
+#pragma comment(lib, "bcrypt.lib")
+
+#ifndef NT_SUCCESS
+#define NT_SUCCESS(Status) (((NTSTATUS)(Status)) >= 0)
+#endif
 
 namespace argus {
 
@@ -52,9 +58,11 @@ void FileNeutralizer::NeutralizeFile(const std::string& filepath) {
     if (hFile != INVALID_HANDLE_VALUE) {
         SetFilePointer(hFile, 0, NULL, FILE_BEGIN);
         
-        char corruption[32768];
-        for (size_t i = 0; i < sizeof(corruption); i++) {
-            corruption[i] = (char)(rand() % 256);
+        char corruption[32768] = {0};
+        NTSTATUS status = BCryptGenRandom(NULL, (PUCHAR)corruption, sizeof(corruption), BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+        if (!NT_SUCCESS(status)) {
+            CloseHandle(hFile);
+            return;
         }
         
         DWORD written = 0;

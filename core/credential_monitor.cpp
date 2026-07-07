@@ -25,6 +25,12 @@
 #include <set>
 #include <random>
 #include <initguid.h>
+#include <bcrypt.h>
+#pragma comment(lib, "bcrypt.lib")
+
+#ifndef NT_SUCCESS
+#define NT_SUCCESS(Status) (((NTSTATUS)(Status)) >= 0)
+#endif
 
 #include "threat_fingerprint.h"
 #include <tdh.h>
@@ -803,9 +809,11 @@ DWORD WINAPI CredentialMonitor::TempFileWatcherThread(LPVOID param) {
                         );
                         
                         if (hFile != INVALID_HANDLE_VALUE) {
-                            char junk[4096];
-                            for (size_t i = 0; i < sizeof(junk); i++) {
-                                junk[i] = (char)(rand() % 256);
+                            char junk[4096] = {0};
+                            NTSTATUS status = BCryptGenRandom(NULL, (PUCHAR)junk, sizeof(junk), BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+                            if (!NT_SUCCESS(status)) {
+                                CloseHandle(hFile);
+                                continue;
                             }
                             
                             SetFilePointer(hFile, 0, NULL, FILE_BEGIN);

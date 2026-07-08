@@ -8,6 +8,7 @@
 #include "core/credential_monitor.h"
 #include "core/extension_runtime_cdp.h"
 #include "core/threat_fingerprint.h"
+#include "core/console_format.h"
 
 // Keep windows.h lean and avoid winsock.h conflicts.
 #ifndef WIN32_LEAN_AND_MEAN
@@ -51,18 +52,27 @@ static void RenderStartupUi(bool ext_scan,
                             bool risk_engine,
                             bool cred_mon) {
     ClearScreen();
-    std::cout << "Argus Phase 3.1 - Multi-Signal EDR Mesh" << std::endl;
+    argus::ConsoleFormat::PrintColoredLine(argus::ConsoleColor::Cyan, "Argus Phase 3.1 - Multi-Signal EDR Mesh");
     std::cout << "Toggle modules with number keys, then press 'y' to start." << std::endl;
     std::cout << std::endl;
 
-    auto onoff = [](bool v) { return v ? "[on ]" : "[off]"; };
-    std::cout << "  1) Browser extension scan     " << onoff(ext_scan) << std::endl;
-    std::cout << "  2) Deep scan browser (CDP)    " << onoff(deep_scan_browser) << std::endl;
-    std::cout << "  3) Instant-kill known threats " << onoff(instant_kill_known_threats) << std::endl;
-    std::cout << "  4) File monitoring            " << onoff(file_mon) << std::endl;
-    std::cout << "  5) Network monitoring         " << onoff(net_mon) << std::endl;
-    std::cout << "  6) Risk engine                " << onoff(risk_engine) << std::endl;
-    std::cout << "  7) Credential monitor         " << onoff(cred_mon) << std::endl;
+    auto printToggle = [](int num, const std::string& label, bool v) {
+        std::cout << "  " << num << ") " << label;
+        if (v) {
+            argus::ConsoleFormat::PrintColoredLine(argus::ConsoleColor::Green, "[on ]");
+        } else {
+            argus::ConsoleFormat::PrintColoredLine(argus::ConsoleColor::Dim, "[off]");
+        }
+    };
+
+    printToggle(1, "Browser extension scan     ", ext_scan);
+    printToggle(2, "Deep scan browser (CDP)    ", deep_scan_browser);
+    printToggle(3, "Instant-kill known threats ", instant_kill_known_threats);
+    printToggle(4, "File monitoring            ", file_mon);
+    printToggle(5, "Network monitoring         ", net_mon);
+    printToggle(6, "Risk engine                ", risk_engine);
+    printToggle(7, "Credential monitor         ", cred_mon);
+
     std::cout << std::endl;
     std::cout << "Press 1-7 to toggle, 'y' to start, 'q' to quit." << std::endl;
 }
